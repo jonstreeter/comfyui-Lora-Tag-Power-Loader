@@ -1,0 +1,111 @@
+{
+  "last_node_id": 5,
+  "last_link_id": 8,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "CheckpointLoaderSimple",
+      "pos": [50, 50],
+      "size": {"0": 315, "1": 98},
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "outputs": [
+        {"name": "MODEL", "type": "MODEL", "links": [1]},
+        {"name": "CLIP", "type": "CLIP", "links": [2]},
+        {"name": "VAE", "type": "VAE", "links": null}
+      ],
+      "properties": {},
+      "widgets_values": ["your_checkpoint.safetensors"]
+    },
+    {
+      "id": 2,
+      "type": "LoraTagPowerLoader",
+      "pos": [400, 50],
+      "size": {"0": 400, "1": 200},
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 1},
+        {"name": "clip", "type": "CLIP", "link": 2}
+      ],
+      "outputs": [
+        {"name": "MODEL", "type": "MODEL", "links": [3]},
+        {"name": "CLIP", "type": "CLIP", "links": [4]},
+        {"name": "text", "type": "STRING", "links": [5]},
+        {"name": "lora_info", "type": "STRING", "links": [6]}
+      ],
+      "properties": {},
+      "widgets_values": [
+        "A beautiful portrait <lora:photorealistic:0.8> with detailed lighting <lora:film_grain:0.6>",
+        "auto",
+        1.0,
+        false
+      ],
+      "title": "LoRA Tag Power Loader"
+    },
+    {
+      "id": 3,
+      "type": "CLIPTextEncode",
+      "pos": [850, 50],
+      "size": {"0": 400, "1": 200},
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {"name": "clip", "type": "CLIP", "link": 4},
+        {"name": "text", "type": "STRING", "link": 5, "widget": {"name": "text"}}
+      ],
+      "outputs": [
+        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [7]}
+      ],
+      "properties": {},
+      "widgets_values": [""],
+      "title": "CLIP Text Encode (Positive)"
+    },
+    {
+      "id": 4,
+      "type": "ShowText",
+      "pos": [850, 300],
+      "size": {"0": 400, "1": 200},
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {"name": "text", "type": "STRING", "link": 6}
+      ],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [],
+      "title": "LoRA Info Display"
+    },
+    {
+      "id": 5,
+      "type": "Note",
+      "pos": [50, 200],
+      "size": {"0": 300, "1": 150},
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {},
+      "widgets_values": [
+        "LoRA Tag Power Loader Example\n\nTag formats:\n- <lora:name:0.8> - Single weight\n- <lora:name:1.2:0.4> - Dual noise\n- <lora:name:1.0:0.8:0.6> - Full control\n\nThe cleaned text (with tags removed) feeds into CLIP encoder."
+      ],
+      "title": "Instructions",
+      "bgcolor": "#232"
+    }
+  ],
+  "links": [
+    [1, 1, 0, 2, 0, "MODEL"],
+    [2, 1, 1, 2, 1, "CLIP"],
+    [3, 2, 0, 3, 0, "MODEL"],
+    [4, 2, 1, 3, 0, "CLIP"],
+    [5, 2, 2, 3, 1, "STRING"],
+    [6, 2, 3, 4, 0, "STRING"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}
