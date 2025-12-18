@@ -29,6 +29,22 @@ Noise Mode: low_noise
 Video Model Mode: ON
 ```
 
+### Z-Image (Single Qwen Encoder)
+```
+Text: A beautiful portrait <lora:zimage_style:0.8> with dramatic lighting
+Noise Mode: auto
+Video Model Mode: OFF
+
+Output:
+✓ 1. zimage_style [AUTO] M:0.80 C:0.80
+Text: "A beautiful portrait with dramatic lighting"
+```
+
+**Notes:**
+- Use standard .safetensors LoRAs (LoKR format not supported)
+- No special configuration needed - works automatically
+- Single encoder simpler than SDXL dual encoders
+
 ## Parameters Quick Guide
 
 | Parameter | Values | Default | Notes |
@@ -94,6 +110,7 @@ CheckpointLoader → LoraTagPowerLoader → CLIPTextEncode → KSampler
 - ✅ Wan/WanVideo (UMT5-XXL) - Enable video_model_mode
 - ✅ Qwen2-VL (Qwen25-7B)
 - ✅ HunyuanVideo (Llama + T5) - Enable video_model_mode
+- ✅ Z-Image (Qwen 4B) - Standard .safetensors only, LoKR not supported
 - ✅ SD 1.5/2.1 (CLIP-L)
 
 All models use standard ComfyUI weighting method.

@@ -1,5 +1,70 @@
 # Changelog
 
+## [1.5.0] - 2025-12-16
+
+### New Features
+- **Trigger Word Extraction** - Automatically extract trigger words from LoRA metadata
+  - Supports **Civitai/ModelSpec** (`modelspec.trigger_phrase`)
+  - Supports **AI Toolkit/Ostris** (`trigger_word`)
+  - Supports **SimpleTuner** (`trigger_word`)
+  - Supports **OneTrainer** (`trigger_word`)
+  - Supports **Kohya SS/FluxGym** (`ss_tag_frequency` - top 3 most frequent tags, excluding generic tags)
+  - Fallback: `ss_training_comment` pattern matching
+  
+- **Auto-Trigger Mode** - New `auto_trigger` toggle
+  - When enabled: LoRA tags are replaced with extracted trigger words at the same position
+  - Solves the issue of LoRA tags appearing as artifacts in generated images
+  - Example: `portrait <lora:anime_style:0.8> sunset` → `portrait anime, detailed sunset`
+
+- **New Output: `trigger_words`** - 5th output socket
+  - Returns comma-separated list of all extracted trigger words
+  - Deduplicated across all loaded LoRAs
+  - Useful for debugging or manual prompt construction
+
+- **Enhanced `lora_info` Output**
+  - Now shows extracted trigger words: `✓ 1. style [AUTO] M:0.80 C:0.80 | Triggers: "anime, detailed"`
+
+### Technical Notes
+- Uses `safetensors` library for efficient metadata-only reading (no full model load)
+- Graceful fallback if `safetensors` not available
+- Kohya tags filtered to exclude generic boilerplate (1girl, solo, white background, etc.)
+
+## [1.4.1] - 2025-12-16
+
+### Bug Fixes
+- **Duplicate LoRA Tag Handling** - Fixed rendering issues caused by the same LoRA being applied multiple times
+  - Only the first occurrence of each LoRA tag is now processed
+  - Subsequent duplicates are skipped with a clear log message: `⊘ Skipped duplicate 'name' (already loaded)`
+  - Case-insensitive matching (e.g., `<lora:Style:0.8>` and `<lora:style:0.6>` are treated as the same LoRA)
+  - All duplicate tags are still removed from the cleaned text output
+
+### Technical Notes
+- Added `seen_loras` set to track processed LoRA names
+- Deduplication happens after tag parsing but before file lookup for efficiency
+
+## [1.4.0] - 2025-11-29
+
+### Documentation Updates
+- **Z-Image Model Support** - Added comprehensive documentation for Z-Image LoRA compatibility
+  - Added Z-Image to model compatibility table in README.md
+  - Created dedicated "Z-Image Support" section with usage examples and important notes
+  - Added Z-Image example to QUICK_REFERENCE.md
+  - Created TESTING_Z_IMAGE.md - comprehensive testing and troubleshooting guide
+  - Created example workflow: examples/z_image_workflow.json
+
+### Z-Image Compatibility
+- **Verified Compatibility** - Z-Image LoRAs work with existing node implementation
+  - Uses ComfyUI's universal `load_lora_for_models()` - auto-detects Z-Image architecture
+  - Single Qwen 4B encoder support (simpler than SDXL's dual encoders)
+  - Standard .safetensors format fully supported
+  - ⚠️ **LoKR format NOT supported** (ComfyUI Issue #10973)
+
+### Technical Notes
+- No code changes required - Z-Image works through existing universal loader
+- Z-Image uses single-stream DiT (S3-DiT) architecture with Qwen 4B text encoder
+- Compatible with 8-step Turbo workflow using dual noise weight system
+- Trained via Ostris AI Toolkit with standard LoRA format
+
 ## [1.3.0] - 2025-11-23
 
 ### Breaking Changes

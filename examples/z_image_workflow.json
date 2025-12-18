@@ -1,0 +1,150 @@
+{
+  "last_node_id": 6,
+  "last_link_id": 7,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "CheckpointLoaderSimple",
+      "pos": [50, 100],
+      "size": {"0": 350, "1": 100},
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "outputs": [
+        {"name": "MODEL", "type": "MODEL", "links": [1], "slot_index": 0},
+        {"name": "CLIP", "type": "CLIP", "links": [2], "slot_index": 1},
+        {"name": "VAE", "type": "VAE", "links": null, "slot_index": 2}
+      ],
+      "properties": {
+        "Node name for S&R": "CheckpointLoaderSimple"
+      },
+      "widgets_values": ["z_image.safetensors"],
+      "title": "Load Z-Image Checkpoint"
+    },
+    {
+      "id": 2,
+      "type": "LoraTagPowerLoader",
+      "pos": [450, 100],
+      "size": {"0": 450, "1": 250},
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 1},
+        {"name": "clip", "type": "CLIP", "link": 2}
+      ],
+      "outputs": [
+        {"name": "MODEL", "type": "MODEL", "links": [3], "slot_index": 0, "shape": 3},
+        {"name": "CLIP", "type": "CLIP", "links": [4], "slot_index": 1, "shape": 3},
+        {"name": "text", "type": "STRING", "links": [5], "slot_index": 2, "shape": 3},
+        {"name": "lora_info", "type": "STRING", "links": [6], "slot_index": 3, "shape": 3}
+      ],
+      "properties": {
+        "Node name for S&R": "LoraTagPowerLoader"
+      },
+      "widgets_values": [
+        "A beautiful portrait <lora:zimage_style:0.8> with dramatic lighting and <lora:detail_enhancer:0.7>",
+        "auto",
+        1.0,
+        1.0,
+        false
+      ],
+      "title": "LoRA Tag Power Loader - Z-Image"
+    },
+    {
+      "id": 3,
+      "type": "CLIPTextEncode",
+      "pos": [950, 100],
+      "size": {"0": 400, "1": 200},
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {"name": "clip", "type": "CLIP", "link": 4},
+        {"name": "text", "type": "STRING", "link": 5, "widget": {"name": "text"}}
+      ],
+      "outputs": [
+        {"name": "CONDITIONING", "type": "CONDITIONING", "links": [7], "slot_index": 0}
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [""],
+      "title": "CLIP Text Encode (Positive) - Uses Cleaned Text"
+    },
+    {
+      "id": 4,
+      "type": "ShowText",
+      "pos": [950, 350],
+      "size": {"0": 400, "1": 200},
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {"name": "text", "type": "STRING", "link": 6}
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "ShowText"
+      },
+      "widgets_values": [
+        "✓ 1. zimage_style [AUTO] M:0.80 C:0.80\n✓ 2. detail_enhancer [AUTO] M:0.70 C:0.70"
+      ],
+      "title": "LoRA Info Display"
+    },
+    {
+      "id": 5,
+      "type": "Note",
+      "pos": [50, 250],
+      "size": {"0": 350, "1": 250},
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "text": ""
+      },
+      "widgets_values": [
+        "Z-Image LoRA Tag Power Loader Example\n\n📋 Setup:\n1. Load Z-Image checkpoint\n2. Add Z-Image LoRA files (.safetensors) to:\n   ComfyUI/models/loras/\n3. Tag format: <lora:name:weight>\n4. noise_mode: auto (for images)\n   high_noise/low_noise for 8-step workflow\n5. video_model_mode: OFF (not needed)\n\n✨ Features:\n- Tags automatically removed from text\n- Cleaned text feeds to CLIP encoder\n- lora_info shows what was loaded\n- Multiple LoRAs stack automatically\n\n⚠️ Important:\n- Use standard .safetensors LoRAs\n- LoKR format NOT supported\n- LoRAs must be trained for Z-Image"
+      ],
+      "title": "📖 Instructions",
+      "bgcolor": "#232"
+    },
+    {
+      "id": 6,
+      "type": "Note",
+      "pos": [450, 400],
+      "size": {"0": 450, "1": 150},
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "text": ""
+      },
+      "widgets_values": [
+        "Expected Output:\n\n✓ lora_info: \"✓ 1. zimage_style [AUTO] M:0.80 C:0.80\n              ✓ 2. detail_enhancer [AUTO] M:0.70 C:0.70\"\n\n✓ Cleaned text: \"A beautiful portrait with dramatic lighting and\"\n   (Tags removed, ready for CLIP encoding)\n\n✓ Console: \"[LoraTagPowerLoader] Loaded LoRA file: zimage_style.safetensors\"\n            \"[LoraTagPowerLoader] Loaded LoRA file: detail_enhancer.safetensors\""
+      ],
+      "title": "✅ Expected Results",
+      "bgcolor": "#232"
+    }
+  ],
+  "links": [
+    [1, 1, 0, 2, 0, "MODEL"],
+    [2, 1, 1, 2, 1, "CLIP"],
+    [3, 2, 0, 3, 0, "MODEL"],
+    [4, 2, 1, 3, 0, "CLIP"],
+    [5, 2, 2, 3, 1, "STRING"],
+    [6, 2, 3, 4, 0, "STRING"],
+    [7, 3, 0, null, null, "CONDITIONING"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 1.0,
+      "offset": [0, 0]
+    }
+  },
+  "version": 0.4,
+  "widget_idx_map": {},
+  "seed_widgets": {}
+}

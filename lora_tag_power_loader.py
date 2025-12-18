@@ -12,11 +12,20 @@ License: MIT
 """
 
 import re
+import json
 import folder_paths
 import comfy.sd
 import comfy.utils
 from pathlib import Path
 from inspect import cleandoc
+
+# Try to import safetensors for metadata extraction
+try:
+    from safetensors import safe_open
+    SAFETENSORS_AVAILABLE = True
+except ImportError:
+    SAFETENSORS_AVAILABLE = False
+    print("[LoraTagPowerLoader] safetensors not available - trigger word extraction disabled")
 
 
 class LoraTagPowerLoader:
@@ -57,7 +66,7 @@ class LoraTagPowerLoader:
                     "multiline": True,
                     "default": "",
                     "dynamicPrompts": False,
-                    "tooltip": "Text with <lora:name:weight> tags. Single weight affects model only. Use <lora:name:high:low:clip> for full control. Tags are removed from output."
+                    "tooltip": "Text containing LoRA tags like <lora:name:weight>. Tags are removed from output (or replaced with trigger words if auto_trigger is ON). Supports: <lora:name:weight>, <lora:name:high:low>, <lora:name:high:low:clip>."
                 }),
                 "model": ("MODEL", {
                     "tooltip": "The model to apply LoRAs to."
@@ -95,16 +104,23 @@ class LoraTagPowerLoader:
                     "label_off": "Standard",
                     "tooltip": "Enable LoRA key standardization for WanVideo/Hunyuan models. Turn ON when using video models."
                 }),
+                "auto_trigger": ("BOOLEAN", {
+                    "default": False,
+                    "label_on": "Auto-inject triggers",
+                    "label_off": "No triggers",
+                    "tooltip": "Extract trigger words from LoRA metadata and insert them where the tag was. Supports Civitai, Kohya, AI Toolkit, SimpleTuner, OneTrainer. Prevents LoRA tags from appearing as artifacts in images."
+                }),
             }
         }
 
-    RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING")
-    RETURN_NAMES = ("MODEL", "CLIP", "text", "lora_info")
+    RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("MODEL", "CLIP", "text", "lora_info", "trigger_words")
     OUTPUT_TOOLTIPS = (
         "The model with LoRAs applied",
         "The CLIP with LoRAs applied (if CLIP input was provided)",
-        "The input text with all LoRA tags removed",
-        "Formatted list of loaded LoRAs with their weights and any errors"
+        "The input text with LoRA tags removed (or replaced with trigger words if auto_trigger is ON)",
+        "Formatted list of loaded LoRAs with their weights, triggers, and any errors",
+        "Comma-separated list of all trigger words extracted from loaded LoRAs"
     )
     FUNCTION = "load_loras_from_tags"
     CATEGORY = "loaders"
@@ -201,6 +217,97 @@ class LoraTagPowerLoader:
 
         return None
 
+    def extract_trigger_words(self, lora_path):
+        """
+        Extract trigger words from LoRA file metadata.
+        
+        Supports multiple training tools:
+        - Civitai/ModelSpec: modelspec.trigger_phrase
+        - AI Toolkit/Ostris: trigger_word
+        - SimpleTuner: trigger_word
+        - OneTrainer: trigger_word
+        - Kohya SS: ss_tag_frequency (top 3 most frequent tags)
+        
+        Args:
+            lora_path: Full path to the LoRA file
+            
+        Returns:
+            List of trigger words (may be empty if no metadata found)
+        """
+        if not SAFETENSORS_AVAILABLE:
+            return []
+            
+        if not lora_path or not lora_path.endswith('.safetensors'):
+            return []
+            
+        triggers = []
+        
+        try:
+            with safe_open(lora_path, framework="pt") as f:
+                metadata = f.metadata()
+                
+            if not metadata:
+                return []
+                
+            # Priority 1: Civitai/ModelSpec trigger phrase (most reliable)
+            if 'modelspec.trigger_phrase' in metadata:
+                phrase = metadata['modelspec.trigger_phrase'].strip()
+                if phrase:
+                    # May be comma-separated
+                    triggers.extend([t.strip() for t in phrase.split(',') if t.strip()])
+                    
+            # Priority 2: Direct trigger_word field (AI Toolkit, SimpleTuner, OneTrainer)
+            if 'trigger_word' in metadata:
+                word = metadata['trigger_word'].strip()
+                if word and word not in triggers:
+                    triggers.append(word)
+                    
+            # Priority 3: activation_text (alternative field)
+            if 'activation_text' in metadata:
+                text = metadata['activation_text'].strip()
+                if text and text not in triggers:
+                    triggers.extend([t.strip() for t in text.split(',') if t.strip() and t.strip() not in triggers])
+                    
+            # Priority 4: Kohya ss_tag_frequency (extract top 3 most frequent tags)
+            if 'ss_tag_frequency' in metadata and not triggers:
+                try:
+                    tag_freq_str = metadata['ss_tag_frequency']
+                    tag_freq = json.loads(tag_freq_str)
+                    
+                    # Collect all tags with their frequencies
+                    all_tags = []
+                    for dataset_name, tags in tag_freq.items():
+                        if isinstance(tags, dict):
+                            for tag, count in tags.items():
+                                # Skip common/generic tags
+                                skip_tags = {'1girl', '1boy', 'solo', 'simple background', 'white background', 
+                                           'looking at viewer', 'upper body', 'portrait', 'highres', 'absurdres'}
+                                if tag.lower() not in skip_tags:
+                                    all_tags.append((tag, count))
+                    
+                    # Sort by frequency and take top 3
+                    all_tags.sort(key=lambda x: x[1], reverse=True)
+                    top_tags = [tag for tag, count in all_tags[:3]]
+                    triggers.extend(top_tags)
+                    
+                except (json.JSONDecodeError, TypeError, KeyError) as e:
+                    print(f"[LoraTagPowerLoader] Error parsing ss_tag_frequency: {e}")
+                    
+            # Priority 5: ss_training_comment (may contain trigger word mention)
+            if 'ss_training_comment' in metadata and not triggers:
+                comment = metadata['ss_training_comment'].strip()
+                # Look for common patterns like "trigger: xyz" or "trigger word: xyz"
+                trigger_match = re.search(r'trigger\s*(?:word)?[:\s]+([^\n,]+)', comment, re.IGNORECASE)
+                if trigger_match:
+                    word = trigger_match.group(1).strip()
+                    if word:
+                        triggers.append(word)
+                        
+        except Exception as e:
+            print(f"[LoraTagPowerLoader] Error reading LoRA metadata from {lora_path}: {e}")
+            
+        return triggers
+
     def standardize_video_lora_keys(self, lora_data):
         """
         Standardize LoRA keys for WanVideo/Hunyuan models.
@@ -245,7 +352,8 @@ class LoraTagPowerLoader:
         clip=None,
         default_weight=1.0,
         weight_multiplier=1.0,
-        video_model_mode=False
+        video_model_mode=False,
+        auto_trigger=False
     ):
         """
         Main function: Parse text, extract LoRA tags, apply LoRAs.
@@ -258,31 +366,51 @@ class LoraTagPowerLoader:
             default_weight: Default weight if not specified in tag
             weight_multiplier: Global multiplier applied to all LoRA weights
             video_model_mode: Enable WanVideo/Hunyuan key standardization
+            auto_trigger: Extract trigger words and insert at tag positions
 
         Returns:
-            Tuple of (MODEL, CLIP, cleaned_text, lora_info_string)
+            Tuple of (MODEL, CLIP, cleaned_text, lora_info_string, trigger_words_string)
         """
 
-        # Find all LoRA tags
-        matches = re.finditer(self.tag_pattern, text)
+        # Find all LoRA tags with their positions for replacement
+        matches = list(re.finditer(self.tag_pattern, text))
         lora_tags = [match.group(1) for match in matches]
 
         if not lora_tags:
             # No LoRAs found, return unchanged
-            return (model, clip, text, "No LoRAs detected")
+            return (model, clip, text, "No LoRAs detected", "")
 
         model_lora = model
         clip_lora = clip
         lora_list = []
+        seen_loras = set()  # Track LoRA names to avoid duplicates
+        all_trigger_words = []  # Collect all trigger words
+        
+        # Map from tag match to replacement text (trigger words)
+        tag_replacements = {}
 
         print(f"\n[LoraTagPowerLoader] Found {len(lora_tags)} LoRA tag(s)")
         print(f"[LoraTagPowerLoader] Noise mode: {noise_mode}")
         print(f"[LoraTagPowerLoader] Weight multiplier: {weight_multiplier}x")
         print(f"[LoraTagPowerLoader] Video model mode: {video_model_mode}")
+        print(f"[LoraTagPowerLoader] Auto-trigger: {auto_trigger}")
 
-        for i, tag_content in enumerate(lora_tags, 1):
+        for i, (match, tag_content) in enumerate(zip(matches, lora_tags), 1):
             # Parse tag
             lora_info = self.parse_lora_tag(tag_content, default_weight)
+            
+            # Default replacement is empty (just remove the tag)
+            tag_replacements[match.group(0)] = ""
+
+            # Skip duplicates - only use first occurrence of each LoRA
+            if lora_info and lora_info['name']:
+                lora_name_lower = lora_info['name'].lower()
+                if lora_name_lower in seen_loras:
+                    msg = f"⊘ Tag {i}: Skipped duplicate '{lora_info['name']}' (already loaded)"
+                    print(f"[LoraTagPowerLoader] {msg}")
+                    lora_list.append(msg)
+                    continue
+                seen_loras.add(lora_name_lower)
 
             if not lora_info or not lora_info['name']:
                 msg = f"❌ Tag {i}: Invalid format '<lora:{tag_content}>'"
@@ -340,6 +468,19 @@ class LoraTagPowerLoader:
             else:
                 lora_data = self.loaded_loras[lora_path]
 
+            # Extract trigger words from metadata
+            trigger_words = self.extract_trigger_words(lora_path)
+            triggers_str = ", ".join(trigger_words) if trigger_words else ""
+            
+            # If auto_trigger is enabled, set this tag's replacement to trigger words
+            if auto_trigger and trigger_words:
+                tag_replacements[match.group(0)] = triggers_str
+                all_trigger_words.extend(trigger_words)
+                print(f"[LoraTagPowerLoader] Extracted triggers for {lora_info['name']}: {triggers_str}")
+            elif trigger_words:
+                # Still collect trigger words for the output even if not auto-replacing
+                all_trigger_words.extend(trigger_words)
+
             # Handle video model LoRA key standardization
             if video_model_mode:
                 lora_data = self.standardize_video_lora_keys(lora_data)
@@ -355,7 +496,7 @@ class LoraTagPowerLoader:
                         clip_strength
                     )
 
-                    # Format success message
+                    # Format success message with trigger words
                     lora_info_str = (
                         f"✓ {i}. {lora_info['name']} "
                         f"[{mode_label}] "
@@ -364,6 +505,9 @@ class LoraTagPowerLoader:
 
                     if noise_mode == "auto":
                         lora_info_str += f" (H:{lora_info['high_noise']:.2f} L:{lora_info['low_noise']:.2f})"
+                    
+                    if triggers_str:
+                        lora_info_str += f" | Triggers: \"{triggers_str}\""
 
                     lora_list.append(lora_info_str)
                     print(f"[LoraTagPowerLoader] {lora_info_str}")
@@ -378,17 +522,24 @@ class LoraTagPowerLoader:
                 print(f"[LoraTagPowerLoader] {msg}")
                 lora_list.append(msg)
 
-        # Remove LoRA tags from text
-        cleaned_text = re.sub(self.tag_pattern, "", text)
+        # Build cleaned text with tag replacements
+        cleaned_text = text
+        for tag, replacement in tag_replacements.items():
+            cleaned_text = cleaned_text.replace(tag, replacement, 1)
+        
         # Clean up multiple spaces and trim
         cleaned_text = re.sub(r'\s+', ' ', cleaned_text).strip()
 
         # Format lora list for output
         lora_list_output = "\n".join(lora_list) if lora_list else "No LoRAs loaded"
+        
+        # Format trigger words output (deduplicated)
+        unique_triggers = list(dict.fromkeys(all_trigger_words))  # Preserve order, remove dupes
+        trigger_words_output = ", ".join(unique_triggers) if unique_triggers else ""
 
         print(f"[LoraTagPowerLoader] Processing complete\n")
 
-        return (model_lora, clip_lora, cleaned_text, lora_list_output)
+        return (model_lora, clip_lora, cleaned_text, lora_list_output, trigger_words_output)
 
 
 # ComfyUI Node Registration

@@ -82,13 +82,15 @@ Full control over all parameters.
 - **default_weight** (Float, default: 1.0) - Default weight when not specified in tag. Uses standard ComfyUI weighting method (same as Power Lora Loader).
 - **weight_multiplier** (Float, default: 1.0) - Global multiplier for ALL LoRA weights. Set to 2.0 to double all weights, 0.5 to halve them. Applied after individual tag weights.
 - **video_model_mode** (Boolean, default: False) - Enable WanVideo/Hunyuan key standardization. Turn ON when using video models.
+- **auto_trigger** (Boolean, default: False) - When enabled, extracts trigger words from LoRA metadata and inserts them at the position where the LoRA tag was. Prevents LoRA tags from appearing as text artifacts in images.
 
 ### Outputs
 
 - **MODEL** - Model with LoRAs applied
 - **CLIP** - CLIP with LoRAs applied
-- **text** - Input text with LoRA tags removed
-- **lora_info** - Formatted list of loaded LoRAs for debugging
+- **text** - Input text with LoRA tags removed (or replaced with trigger words if `auto_trigger` is ON)
+- **lora_info** - Formatted list of loaded LoRAs with weights and trigger words
+- **trigger_words** - Comma-separated list of all extracted trigger words from loaded LoRAs
 
 ## Usage Examples
 
@@ -168,6 +170,29 @@ LoRA info:
 ✓ 4. lighting [AUTO] M:1.00 C:1.50 (H:1.50 L:0.50)
 ```
 
+### Example 6: Auto-Trigger Word Extraction
+```
+Input text:
+A portrait <lora:anime_style:0.8> in a garden <lora:watercolor:0.6>
+
+Auto-trigger: ON
+
+Output text (cleaned):
+A portrait anime, detailed rendering in a garden soft brushstrokes, pastel
+
+LoRA info:
+✓ 1. anime_style [AUTO] M:0.80 C:1.00 | Triggers: "anime, detailed rendering"
+✓ 2. watercolor [AUTO] M:0.60 C:1.00 | Triggers: "soft brushstrokes, pastel"
+
+trigger_words output:
+anime, detailed rendering, soft brushstrokes, pastel
+```
+
+**Use cases for auto_trigger:**
+- Prevent LoRA tags from appearing as text artifacts in images
+- Automatically add proper trigger words without manual lookup
+- Works with LoRAs from Civitai, Kohya, AI Toolkit, SimpleTuner, and more
+
 ## Use Cases
 
 ### Image Generation
@@ -207,6 +232,14 @@ LoRA files are cached in memory after first load for better performance when:
 - Reusing the same workflow
 - Batch processing
 
+### Duplicate Tag Handling
+
+If the same LoRA appears multiple times in a prompt, only the **first occurrence** is applied:
+- Prevents rendering issues from double-loading the same LoRA
+- Case-insensitive matching (`<lora:Style:0.8>` and `<lora:style:0.6>` = same LoRA)
+- Duplicates are logged as skipped: `⊘ Skipped duplicate 'name' (already loaded)`
+- All tags (including duplicates) are still removed from the cleaned text output
+
 ### Video Model Support
 
 When `video_model_mode` is enabled, the node attempts to import WanVideoWrapper's `standardize_lora_key_format` function to handle various LoRA formats:
@@ -228,6 +261,7 @@ This node is **fully compatible** with all major ComfyUI model architectures:
 | **Wan/WanVideo** (Alibaba) | ✅ YES | UMT5-XXL | Enable `video_model_mode` for best results |
 | **Qwen** (Qwen2-VL) | ✅ YES | Qwen25-7B-VLI | Vision-language model support |
 | **HunyuanVideo** | ✅ YES | Llama + T5 | Enable `video_model_mode` |
+| **Z-Image** | ✅ YES | Qwen 4B (single) | Standard .safetensors format, LoKR not supported |
 | **SD 1.5/2.1** | ✅ YES | CLIP-L | Standard support |
 
 **Why it works:** The node uses ComfyUI's universal `load_lora_for_models()` function, which automatically detects model architecture and maps LoRA keys correctly. This is the same method used by Power Lora Loader and all official ComfyUI loaders.
@@ -239,6 +273,105 @@ This node is **fully compatible** with all major ComfyUI model architectures:
 - OneTrainer format
 - AIToolkit format (for video models)
 - DoRA (Decomposed LoRA)
+
+## Z-Image Support
+
+The LoRA Tag Power Loader has full compatibility with Z-Image LoRAs trained in standard .safetensors format.
+
+### About Z-Image
+
+Z-Image is Alibaba's 6-billion parameter text-to-image generation model released in November 2025:
+
+- **Architecture**: Single-stream DiT (S3-DiT) - unified processing of text and image tokens
+- **Text Encoder**: Qwen 4B (single encoder - simpler than SDXL's dual encoders)
+- **VAE**: Flux VAE (same as Flux models)
+- **Inference**: 8-step Turbo optimization for lightning-fast generation
+- **LoRA Training**: Ostris AI Toolkit with de-distill adapter
+
+### Usage Examples
+
+**Basic Setup:**
+```
+Prompt: A beautiful portrait <lora:zimage_style:0.8> with dramatic lighting
+Noise Mode: auto
+Video Model Mode: OFF
+
+Output:
+✓ 1. zimage_style [AUTO] M:0.80 C:0.80
+Text: "A beautiful portrait with dramatic lighting"
+```
+
+**Multiple LoRAs:**
+```
+Prompt: Epic fantasy landscape <lora:cinematic:0.9> with <lora:detail_enhancer:0.7>
+
+Output:
+✓ 1. cinematic [AUTO] M:0.90 C:0.90
+✓ 2. detail_enhancer [AUTO] M:0.70 C:0.70
+Text: "Epic fantasy landscape with"
+```
+
+**Using Dual Noise Format:**
+```
+Prompt: A warrior <lora:character:1.2:0.5> in medieval armor
+Noise Mode: high_noise (for structure pass) or low_noise (for detail pass)
+
+Output (high_noise mode):
+✓ 1. character [HIGH] M:1.20 C:1.20
+
+Output (low_noise mode):
+✓ 1. character [LOW] M:0.50 C:1.20
+```
+
+### Important Notes
+
+**LoRA Format Requirements:**
+- ✅ **Standard .safetensors format**: Fully supported (trained with Ostris AI Toolkit)
+- ❌ **LoKR format**: NOT supported (ComfyUI Issue #10973)
+- Use standard LoRA training, not LoKR/Kronecker product variants
+
+**Text Encoder:**
+- Z-Image uses a single Qwen 4B encoder (simpler than SDXL's dual CLIP-L + CLIP-G)
+- CLIP weight applies to this single encoder
+- No special configuration needed
+
+**Key Mapping:**
+- No special configuration needed - ComfyUI automatically detects Z-Image architecture
+- LoRA keys mapped correctly without intervention
+- Use `video_model_mode: OFF` for standard image generation (only enable for WanVideo/Hunyuan)
+
+### Recommended Tag Formats
+
+**For Standard Z-Image Images:**
+```
+<lora:style_name:0.8>                    # Simple single weight
+<lora:style_name:0.8:0.8:0.8>            # Full control (all same = simple)
+```
+
+**For 8-Step Workflow Experimentation:**
+```
+<lora:structure:1.2:0.4>                 # Strong early, weak late
+<lora:details:0.3:1.1>                   # Weak early, strong late
+```
+
+**Multiple Stacked LoRAs:**
+```
+<lora:style:0.9> <lora:detail:0.7> <lora:lighting:0.6>
+```
+
+### Troubleshooting Z-Image LoRAs
+
+**LoRA loads but has no visible effect:**
+- Check if LoRA is LoKR format (not compatible) - retrain as standard LoRA
+- Verify LoRA was trained for Z-Image model specifically
+- Try increasing weight (start with 0.8-1.0)
+
+**LoRA file not found:**
+- Place LoRA in `ComfyUI/models/loras/` directory
+- Use filename without extension in tag (e.g., `<lora:my_style:0.8>` finds `my_style.safetensors`)
+- Check console for detailed error message
+
+**For more detailed testing and troubleshooting**, see `TESTING_Z_IMAGE.md` in the repository.
 
 ## Troubleshooting
 
